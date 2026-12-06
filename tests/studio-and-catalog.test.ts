@@ -803,15 +803,29 @@ describe("Catalog", () => {
 		expect(categories.map((category) => category.id)).toEqual(["official", "partner", "community"]);
 	});
 
-	test("empty community pages are not listed", async () => {
+	test("empty community pages are not listed, but open once approved", async () => {
 		const user = await seedUserWithSession();
+		const moderator = await seedUserWithSession("moderator");
 		const page = await createPage(user.token, {
 			category: "community",
 			slug: slug("empty"),
 			name: "Nothing here yet",
 		});
 
+		await makeAPIRequest(`/v1/catalog/pages/by-slug/community/${page.slug}`, {}, 404);
+
+		await approvePage(moderator.token, page.id);
+
 		const pages = await makeAPIRequest("/v1/catalog/pages?category=community&limit=100");
 		expect(pages.some((p: any) => p.id === page.id)).toBe(false);
+
+		// a direct link works: the approved page shows without items
+		const bySlug = await makeAPIRequest(`/v1/catalog/pages/by-slug/community/${page.slug}`, {
+			expectedBodySchema: CatalogModel.GetPageBySlug.Response,
+		});
+		expect(bySlug.id).toBe(page.id);
+		expect(bySlug.product_count).toBe(0);
+		await makeAPIRequest(`/v1/catalog/pages/${page.id}`, {}, 200);
+		await makeAPIRequest(`/v1/catalog/pages/${page.id}/collections`, {}, 200);
 	});
 });

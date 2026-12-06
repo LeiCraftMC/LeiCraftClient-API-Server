@@ -27,11 +27,18 @@ function listedPublicProduct() {
 	return and(CatalogQueries.publicProduct(), eq(DB.Tables.products.listed, true));
 }
 
-/** Active pages; community pages only once reviewed and with something to show. */
-function visiblePage() {
+/**
+ * Pages reachable by a direct link: active, and for community pages once their profile was
+ * approved. An approved page without public items yet still opens (it just shows no items).
+ */
+function publicPage() {
+	return and(eq(DB.Tables.pages.status, "active"), CatalogQueries.reviewedPage());
+}
+
+/** Pages shown in listings and counts: public, and community pages only with something to show. */
+function listedPage() {
 	return and(
-		eq(DB.Tables.pages.status, "active"),
-		CatalogQueries.reviewedPage(),
+		publicPage(),
 		or(
 			ne(DB.Tables.pages.category, "community"),
 			exists(
@@ -106,7 +113,7 @@ router.get(
 		const rows = await DB.instance()
 			.select({ category: DB.Tables.pages.category, value: count() })
 			.from(DB.Tables.pages)
-			.where(visiblePage())
+			.where(listedPage())
 			.groupBy(DB.Tables.pages.category)
 			.all();
 		const counts = new Map(rows.map((row) => [row.category, row.value]));
@@ -151,7 +158,7 @@ router.get(
 	async (c) => {
 		const query = c.req.valid("query") as CatalogModel.GetPages.Query;
 
-		const conditions: Array<SQL | undefined> = [visiblePage()];
+		const conditions: Array<SQL | undefined> = [listedPage()];
 		if (query.category) {
 			conditions.push(eq(DB.Tables.pages.category, query.category));
 		}
@@ -204,9 +211,7 @@ router.get(
 		const page = await DB.instance()
 			.select()
 			.from(DB.Tables.pages)
-			.where(
-				and(eq(DB.Tables.pages.category, category), eq(DB.Tables.pages.slug, slug), visiblePage()),
-			)
+			.where(and(eq(DB.Tables.pages.category, category), eq(DB.Tables.pages.slug, slug), publicPage()))
 			.get();
 
 		if (!page) {
@@ -240,7 +245,7 @@ router.get(
 		const page = await DB.instance()
 			.select()
 			.from(DB.Tables.pages)
-			.where(and(eq(DB.Tables.pages.id, pageId), visiblePage()))
+			.where(and(eq(DB.Tables.pages.id, pageId), publicPage()))
 			.get();
 
 		if (!page) {
@@ -276,7 +281,7 @@ router.get(
 		const page = await DB.instance()
 			.select()
 			.from(DB.Tables.pages)
-			.where(and(eq(DB.Tables.pages.id, pageId), visiblePage()))
+			.where(and(eq(DB.Tables.pages.id, pageId), publicPage()))
 			.get();
 
 		if (!page) {
@@ -339,7 +344,7 @@ router.get(
 			.where(
 				and(
 					eq(DB.Tables.collections.id, collectionId),
-					visiblePage(),
+					publicPage(),
 					CatalogQueries.publicCollection(),
 				),
 			)
