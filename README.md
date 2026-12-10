@@ -116,6 +116,21 @@ account has its own loadout** (cape + up to 10 cosmetics).
   — the exclusives they own (always there) plus free products they saved from the shop
   (`PUT /v1/account/wardrobe/{productId}`, at most 500). Equipping a free product saves it too;
   removing one (`DELETE …/{productId}`) also takes it off every linked account.
+- **Likes and follows:** users like capes and cosmetics (`/v1/account/likes`) and follow partner
+  and community pages (`/v1/account/follows`; the single official page can't be followed). The
+  following feed (`/v1/account/follows/feed`) lists the newest items of followed pages.
+- **Ranking:** every product carries precomputed counters (`like_count`, `use_count` = accounts
+  wearing it, `save_count` = wardrobe saves) and two scores, recomputed every 10 minutes and at
+  startup (`CatalogRanking.recompute`, `src/api/utils/ranking.ts`). `score` ("Recommended",
+  `order=featured`) is popularity on a log scale + a fading boost for new items; `trending_score`
+  uses the likes and saves of the last 7 days. Both are multiplied by the category weight
+  (official 1.3 > partner 1.15 > community 1), so the category tips the scales but engagement
+  wins. Listings sort on indexed columns, so they stay fast with many items. Inside one page or
+  collection, `featured` keeps the members' `sort_order` first. `GET /v1/catalog/recommendations`
+  is personal with a user token (followed pages ×1.5, wardrobe items left out) and caps items per
+  page.
+- **Studio page list:** `GET /v1/studio/pages` is the caller's own pages (plus the official page
+  for admins). Admins open any other page by id, e.g. from the moderation page list.
 
 ### Assets
 
@@ -145,8 +160,11 @@ Modrinth failure never blocks the download and can be retried. Deleting a releas
 the website only; the GitLab release, tag and jar stay.
 
 Public endpoints (`/v1/releases`) serve finished releases: changelog, the direct jar download
-(package registry permalink) and the Modrinth page. The website's download page and the mod's
-update check consume them (see `docs/client-integration.md`).
+(package registry permalink), the Modrinth page and the Minecraft version the jar is built for
+(`minecraft_version`, read from the tag's `gradle.properties` once the build is out). The website's
+download page and the mod's update check consume them; the mod filters by its own Minecraft version
+and mod builds from before that (all for 26.3) get only 26.3 releases (see
+`docs/client-integration.md`).
 
 ### Moderation & administration
 
@@ -164,6 +182,7 @@ shared content.
 | Account, API keys, preferences | `/v1/account` | session |
 | Linked Minecraft accounts, loadouts | `/v1/account/minecraft` | session |
 | Wardrobe (saved items) | `/v1/account/wardrobe` | session |
+| Likes, follows, following feed | `/v1/account/likes`, `/v1/account/follows` | session |
 | Inventory, redeem codes | `/v1/account/inventory` | session |
 | Mod: handshake, link, own loadout | `/v1/client` | public / client session |
 | Player profiles (cape + cosmetics), landing-page showcase | `/v1/players` | public |

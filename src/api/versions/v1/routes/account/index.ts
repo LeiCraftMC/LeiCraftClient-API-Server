@@ -238,3 +238,5 @@ router.route("/", (await import("./apikeys")).router);
 router.route("/", (await import("./preferences")).router);
 router.route("/", (await import("./minecraft")).router);
 router.route("/", (await import("./inventory")).router);
+router.route("/", (await import("./likes")).router);
+router.route("/", (await import("./follows")).router);

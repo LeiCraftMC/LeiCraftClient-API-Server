@@ -1,6 +1,7 @@
 import { count, eq } from "drizzle-orm";
 import { DB } from "../../db";
 import type { DrizzleDB } from "../../db/utils";
+import { CatalogRanking } from "./ranking";
 import { CatalogSettings } from "./shared-models/catalogData";
 
 /**
@@ -66,6 +67,11 @@ export class ProductLifecycle {
 			.where(eq(DB.Tables.products.id, product.id))
 			.returning()
 			.get();
+
+		// rank it right away (with its freshness boost), not only at the next ranking run
+		if (updated.status === "published") {
+			await CatalogRanking.refreshProducts([updated.id]);
+		}
 
 		return { ok: true, product: updated };
 	}

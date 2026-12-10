@@ -1,5 +1,6 @@
 import type { CronJob as BunCronJob } from "bun";
 import { MaintenanceTasks } from "../api/utils/maintenance";
+import { CatalogRanking } from "../api/utils/ranking";
 import { ReleaseHandler } from "../api/utils/releases";
 import { Logger } from "./logger";
 
@@ -48,6 +49,11 @@ export class CronJobHandler {
 				await MaintenanceTasks.cleanupOrphanAssets();
 			}),
 
+			// likes, wearers, saves and followers → recommendation and trending scores
+			new CronJob("*/10 * * * *", async () => {
+				await CatalogRanking.recompute();
+			}),
+
 			// releases waiting for their GitLab build (and their Modrinth publish) — also picks
 			// up work again after a restart, since pending releases live in the DB
 			new CronJob("* * * * *", async () => {
@@ -63,6 +69,11 @@ export class CronJobHandler {
 		for (const job of this.jobs) {
 			job.start();
 		}
+
+		// fresh scores right after a deploy (new columns start at 0) instead of up to 10 minutes later
+		CatalogRanking.recompute().catch((err) => {
+			Logger.error("Initial ranking recompute failed:", err);
+		});
 	}
 
 	static async stopAll() {

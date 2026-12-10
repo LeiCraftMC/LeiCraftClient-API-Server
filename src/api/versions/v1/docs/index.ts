@@ -6,6 +6,8 @@ export const DOCS_TAGS = {
 	ACCOUNT_PREFERENCES: "Account / Preferences",
 	ACCOUNT_MINECRAFT: "Account / Minecraft",
 	ACCOUNT_INVENTORY: "Account / Inventory",
+	ACCOUNT_LIKES: "Account / Likes",
+	ACCOUNT_FOLLOWS: "Account / Follows",
 
 	CLIENT: "Client (Mod)",
 	PLAYERS: "Players",

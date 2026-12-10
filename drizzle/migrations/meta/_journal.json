@@ -36,6 +36,27 @@
       "when": 1794492026959,
       "tag": "0004_backfill_wardrobe_items",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796808402374,
+      "tag": "0005_likes_follows_ranking",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796825710549,
+      "tag": "0006_release_minecraft_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796825711472,
+      "tag": "0007_backfill_release_minecraft_version",
+      "breakpoints": true
     }
   ]
 }

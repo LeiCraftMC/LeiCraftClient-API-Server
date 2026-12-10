@@ -106,13 +106,20 @@ Releases are published on the admin dashboard and only appear here once the GitL
 finished and the jar is downloadable:
 
 ```
-GET /v1/releases?order=newest&limit=20                (public, no token)
+GET /v1/releases?order=newest&limit=20&minecraft_version=26.4   (public, no token)
+  User-Agent: LeiCraftClient/<mod version> (Minecraft <minecraft version>)
   → [ { version, title, changelog, channel: "stable"|"pre-release", published_at,
-        download_url, modrinth_url, page_url } ]
+        download_url, modrinth_url, page_url, minecraft_version } ]
 
-GET /v1/releases/latest     → the newest one (404 while none is published)
-GET /v1/releases/<version>  → one release (404 while pending or unknown)
+GET /v1/releases/latest?minecraft_version=26.4  → the newest one for it (404 while none)
+GET /v1/releases/<version>                      → one release (404 while pending or unknown)
 ```
+
+A jar only loads on the Minecraft version it was built for, so the mod sends its own
+`minecraft_version` and only gets releases for it (`minecraft_version` in each release is read from
+the tag's `gradle.properties`). Builds before this parameter (2.0.0 – 2.1.1, all for 26.3) send
+neither the parameter nor the `(Minecraft …)` part of the User-Agent; the API answers a bare
+`LeiCraftClient/<version>` User-Agent with the 26.3 releases only. Keep sending both.
 
 `version` is the GitLab tag without its leading `v` (`2.0.0`, `2.0.0-pre.5`). Compare versions with
 the pre-release rules (a stable build is only offered stable releases); open `page_url` in the

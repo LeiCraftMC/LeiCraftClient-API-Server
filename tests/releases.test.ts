@@ -128,6 +128,45 @@ describe("Releases", () => {
 		});
 	});
 
+	test("releases carry their Minecraft version, and the update check only sees its own", async () => {
+		FakeGitLab.minecraftVersions.set("v9.4.0", "26.4");
+		await publish({ mode: "gitlab_new", version: "9.4.0", changelog: "for 26.4" }, admin.token);
+		finishBuild("9.4.0");
+		await ReleaseHandler.syncPending();
+
+		const release = await makeAPIRequest("/v1/releases/9.4.0", {}, 200);
+		expect(release.minecraft_version).toBe("26.4");
+		// Modrinth gets the same version
+		expect(FakeModrinth.published.at(-1)?.game_versions).toEqual(["26.4"]);
+
+		const forNew = await makeAPIRequest("/v1/releases?minecraft_version=26.4", {}, 200);
+		expect(forNew.map((r: any) => r.version)).toContain("9.4.0");
+		const forOld = await makeAPIRequest("/v1/releases?minecraft_version=26.3", {}, 200);
+		expect(forOld.map((r: any) => r.version)).not.toContain("9.4.0");
+		const latestNew = await makeAPIRequest("/v1/releases/latest?minecraft_version=26.4", {}, 200);
+		expect(latestNew.version).toBe("9.4.0");
+
+		// mod builds from before the parameter (all for 26.3) never see the 26.4 jar…
+		const legacy = await makeAPIRequest(
+			"/v1/releases?order=newest&limit=20",
+			{ additionalOptions: { headers: { "User-Agent": "LeiCraftClient/2.1.1" } } },
+			200,
+		);
+		expect(legacy.length).toBeGreaterThan(0);
+		expect(legacy.map((r: any) => r.version)).not.toContain("9.4.0");
+		expect(legacy.every((r: any) => r.minecraft_version === "26.3")).toBe(true);
+
+		// …while new builds and the website, which aren't a legacy client, get everything
+		const current = await makeAPIRequest(
+			"/v1/releases?limit=20",
+			{ additionalOptions: { headers: { "User-Agent": "LeiCraftClient/2.2.0 (Minecraft 26.4)" } } },
+			200,
+		);
+		expect(current.map((r: any) => r.version)).toContain("9.4.0");
+
+		await makeAPIRequest("/v1/releases?minecraft_version=not%20a%20version", {}, 400);
+	});
+
 	test("rejects versions that already have a release, here or on GitLab", async () => {
 		await publish({ mode: "gitlab_new", version: "3.0.1", changelog: "one" }, admin.token);
 

@@ -9,6 +9,7 @@ import { AuthHandler } from "../../../../../utils/authHandler";
 import { CatalogViews } from "../../../../../utils/catalogViews";
 import { PagePermissions } from "../../../../../utils/permissions";
 import { ProductLifecycle } from "../../../../../utils/products";
+import { CatalogRanking } from "../../../../../utils/ranking";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
 import { ModerationProductsModel } from "./model";
@@ -101,7 +102,7 @@ async function review(
 	changes: Partial<DB.Models.Product>,
 	reason: string | null,
 ) {
-	return await DB.instance().transaction(async (tx: DrizzleDB) => {
+	const result = await DB.instance().transaction(async (tx: DrizzleDB) => {
 		const updated = await tx
 			.update(DB.Tables.products)
 			.set({
@@ -128,6 +129,12 @@ async function review(
 
 		return updated;
 	});
+
+	// approved or restored: rank it right away, not only at the next ranking run
+	if (result?.status === "published") {
+		await CatalogRanking.refreshProducts([productID]);
+	}
+	return result;
 }
 
 /** Moderators don't review content of pages they are a member of (admins may). */

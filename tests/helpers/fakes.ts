@@ -83,10 +83,14 @@ export class FakeGitLab {
 	/** `PUT /releases/:tag` (release notes) calls the API made. */
 	static readonly updatedNotes: Array<{ tag: string; description: string }> = [];
 
+	/** `minecraft_version` in a tag's gradle.properties; tags not listed here build 26.3. */
+	static readonly minecraftVersions = new Map<string, string>();
+
 	static reset() {
 		this.releases.clear();
 		this.created.length = 0;
 		this.updatedNotes.length = 0;
+		this.minecraftVersions.clear();
 	}
 
 	static setRelease(tag: string, state: Partial<FakeGitLab.ReleaseState> = {}) {
@@ -181,9 +185,12 @@ export class FakeGitLab {
 		}
 
 		if (url.pathname === "/api/v4/projects/1/repository/files/gradle.properties/raw") {
-			return new Response(["minecraft_version=26.3", "loader_version=0.19.5"].join("\n"), {
-				status: 200,
-			});
+			const minecraftVersion =
+				FakeGitLab.minecraftVersions.get(url.searchParams.get("ref") ?? "") ?? "26.3";
+			return new Response(
+				[`minecraft_version=${minecraftVersion}`, "loader_version=0.19.5"].join("\n"),
+				{ status: 200 },
+			);
 		}
 
 		return json({ message: "404 Not Found" }, 404);

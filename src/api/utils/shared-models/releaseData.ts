@@ -27,6 +27,19 @@ export namespace ReleaseSettings {
 	export function channelOf(version: string): Channel {
 		return version.includes("-") ? "pre-release" : "stable";
 	}
+
+	/**
+	 * Minecraft version of every mod build released before releases recorded theirs (2.0.0 –
+	 * 2.1.1). Those builds' update check sends no `minecraft_version` and identifies itself only
+	 * as `LeiCraftClient/<version>`, so `GET /releases` answers it with releases for this version
+	 * — it must not offer them a jar for a newer Minecraft they can't load.
+	 */
+	export const LEGACY_CLIENT_MINECRAFT_VERSION = "26.3";
+
+	/** User-Agent of the mod builds that predate `minecraft_version` (no "(Minecraft …)" part). */
+	export function isLegacyClientUserAgent(userAgent: string | undefined) {
+		return userAgent !== undefined && /^LeiCraftClient\/\S+$/.test(userAgent.trim());
+	}
 }
 
 export namespace ReleaseDataPolicies {
@@ -43,6 +56,12 @@ export namespace ReleaseDataPolicies {
 		.describe("Mod version without the leading v");
 
 	export type Version = z.infer<typeof Version>;
+
+	/** A Minecraft version as Mojang names it (and gradle.properties holds it), e.g. `26.4` or `26.4-rc-1`. */
+	export const MinecraftVersion = z
+		.string()
+		.regex(/^[0-9][0-9A-Za-z.+_-]{0,31}$/, "Must be a Minecraft version like 26.4")
+		.describe("Minecraft version, e.g. 26.4");
 
 	/** The GitLab tag of a version: the version with a leading `v`. */
 	export function tagOf(version: string): string {
@@ -75,6 +94,12 @@ export namespace ReleaseViews {
 			.nullable()
 			.describe("Modrinth version page, when it was published there"),
 		page_url: z.string().describe("Website page of this release"),
+		minecraft_version: z
+			.string()
+			.nullable()
+			.describe(
+				"The Minecraft version the jar is built for (from the tag's gradle.properties); null until read",
+			),
 	});
 	export type PublicRelease = z.infer<typeof PublicRelease>;
 
@@ -94,6 +119,7 @@ export namespace ReleaseViews {
 		modrinth_state: ReleaseSettings.ModrinthState,
 		modrinth_url: z.string().nullable(),
 		modrinth_error: z.string().nullable(),
+		minecraft_version: z.string().nullable(),
 		published_at: z.number().int().nullable(),
 		created_at: z.number().int(),
 		created_by: SharedViews.PublicUser.nullable(),

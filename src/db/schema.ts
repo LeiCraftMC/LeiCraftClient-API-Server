@@ -3,6 +3,7 @@ import {
 	index,
 	integer,
 	primaryKey,
+	real,
 	sqliteTable,
 	text,
 	uniqueIndex,
@@ -254,6 +255,10 @@ export const pages = sqliteTable(
 
 		sort_order: integer().notNull().default(0),
 
+		// number of `page_follows` rows; kept up to date on follow / unfollow, recounted by the
+		// ranking job (`CatalogRanking.recompute`)
+		follower_count: integer().notNull().default(0),
+
 		created_by_user_id: integer().references(() => users.id, { onDelete: "set null" }),
 		created_at: SQLUtils.getCreatedAtColumn(),
 		updated_at: SQLUtils.getCreatedAtColumn("updated_at"),
@@ -358,6 +363,21 @@ export const products = sqliteTable(
 
 		sort_order: integer().notNull().default(0),
 
+		// cosmetics: camera of the studio's preview capture, to shoot the preview again
+		preview_camera: text({ mode: "json" }).$type<CatalogSettings.PreviewCamera>(),
+
+		// Engagement and ranking, recomputed by `CatalogRanking.recompute` (cron). `like_count` is
+		// also kept up to date on like / unlike.
+		like_count: integer().notNull().default(0),
+		// Minecraft accounts wearing it right now
+		use_count: integer().notNull().default(0),
+		// users who saved it to their wardrobe
+		save_count: integer().notNull().default(0),
+		// "Recommended": popularity + freshness, weighted by category
+		score: real().notNull().default(0),
+		// "Trending": engagement of the last days
+		trending_score: real().notNull().default(0),
+
 		created_at: SQLUtils.getCreatedAtColumn(),
 		updated_at: SQLUtils.getCreatedAtColumn("updated_at"),
 	},
@@ -365,6 +385,11 @@ export const products = sqliteTable(
 		index("products_page_id_idx").on(table.page_id),
 		index("products_collection_id_idx").on(table.collection_id),
 		index("products_status_idx").on(table.status),
+		index("products_score_idx").on(table.score),
+		index("products_trending_score_idx").on(table.trending_score),
+		index("products_like_count_idx").on(table.like_count),
+		index("products_use_count_idx").on(table.use_count),
+		index("products_published_at_idx").on(table.published_at),
 	],
 );
 
@@ -474,6 +499,55 @@ export const wardrobeItems = sqliteTable(
 	(table) => [
 		primaryKey({ columns: [table.user_id, table.product_id] }),
 		index("wardrobe_items_product_id_idx").on(table.product_id),
+	],
+);
+
+/**
+ * Likes of products (capes and cosmetics) by users. Public as a count (`products.like_count`).
+ *
+ * @deprecated Use DB.Tables.productLikes to access this table.
+ */
+export const productLikes = sqliteTable(
+	"product_likes",
+	{
+		user_id: integer()
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		product_id: integer()
+			.notNull()
+			.references(() => products.id, { onDelete: "cascade" }),
+
+		created_at: SQLUtils.getCreatedAtColumn(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.user_id, table.product_id] }),
+		index("product_likes_product_id_idx").on(table.product_id),
+		index("product_likes_created_at_idx").on(table.created_at),
+	],
+);
+
+/**
+ * Users following partner and community pages: the follower's feed shows the newest items of
+ * these pages, and recommendations favour them.
+ *
+ * @deprecated Use DB.Tables.pageFollows to access this table.
+ */
+export const pageFollows = sqliteTable(
+	"page_follows",
+	{
+		user_id: integer()
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		page_id: integer()
+			.notNull()
+			.references(() => pages.id, { onDelete: "cascade" }),
+
+		created_at: SQLUtils.getCreatedAtColumn(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.user_id, table.page_id] }),
+		index("page_follows_page_id_idx").on(table.page_id),
+		index("page_follows_created_at_idx").on(table.created_at),
 	],
 );
 
@@ -618,6 +692,9 @@ export const releases = sqliteTable(
 		pipeline_url: text(),
 		// why the release failed (pipeline failed or the build never finished)
 		error_message: text(),
+		// Minecraft version the jar is built for, read from the tag's gradle.properties once the
+		// build is published; the mod's update check only offers releases for its own version
+		minecraft_version: text(),
 
 		// independent of the build: skipped when auto-publish was not requested
 		modrinth_state: text({ enum: ReleaseSettings.ModrinthStates }).notNull().default("skipped"),

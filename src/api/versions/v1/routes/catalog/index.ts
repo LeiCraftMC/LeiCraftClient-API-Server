@@ -16,24 +16,18 @@ import { Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../db";
 import { APIResponse } from "../../../../utils/api-res";
+import { AuthHandler } from "../../../../utils/authHandler";
 import { CatalogQueries, CatalogViews } from "../../../../utils/catalogViews";
+import { CatalogRanking } from "../../../../utils/ranking";
 import { CatalogSettings } from "../../../../utils/shared-models/catalogData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../docs";
 import { CatalogModel } from "./model";
 
-/** Products that appear in public listings. Needs a join with `pages`. */
-function listedPublicProduct() {
-	return and(CatalogQueries.publicProduct(), eq(DB.Tables.products.listed, true));
-}
+const listedPublicProduct = () => CatalogQueries.listedPublicProduct();
 
-/**
- * Pages reachable by a direct link: active, and for community pages once their profile was
- * approved. An approved page without public items yet still opens (it just shows no items).
- */
-function publicPage() {
-	return and(eq(DB.Tables.pages.status, "active"), CatalogQueries.reviewedPage());
-}
+/** Pages reachable by a direct link (an approved page without items yet still opens). */
+const publicPage = () => CatalogQueries.publicPage();
 
 /** Pages shown in listings and counts: public, and community pages only with something to show. */
 function listedPage() {
@@ -166,11 +160,22 @@ router.get(
 			conditions.push(like(DB.Tables.pages.name, `%${query.search}%`));
 		}
 
+		const order = {
+			featured: [
+				asc(DB.Tables.pages.sort_order),
+				desc(DB.Tables.pages.follower_count),
+				asc(DB.Tables.pages.name),
+			],
+			followers: [desc(DB.Tables.pages.follower_count), asc(DB.Tables.pages.name)],
+			newest: [desc(DB.Tables.pages.created_at)],
+			name: [asc(DB.Tables.pages.name)],
+		}[query.order];
+
 		const pages = await DB.instance()
 			.select()
 			.from(DB.Tables.pages)
 			.where(and(...conditions))
-			.orderBy(asc(DB.Tables.pages.sort_order), asc(DB.Tables.pages.name))
+			.orderBy(...order, asc(DB.Tables.pages.id))
 			.limit(query.limit)
 			.offset(query.offset)
 			.all();
@@ -402,8 +407,17 @@ router.get(
 		if (query.availability) conditions.push(eq(DB.Tables.products.availability, query.availability));
 		if (query.search) conditions.push(like(DB.Tables.products.name, `%${query.search}%`));
 
+		// Inside one page or collection, "featured" keeps the order its members chose.
+		const scoped = query.page_id !== undefined || query.collection_id !== undefined;
 		const order = {
-			featured: [asc(DB.Tables.products.sort_order), desc(DB.Tables.products.published_at)],
+			featured: [
+				...(scoped ? [asc(DB.Tables.products.sort_order)] : []),
+				desc(DB.Tables.products.score),
+				desc(DB.Tables.products.published_at),
+			],
+			trending: [desc(DB.Tables.products.trending_score), desc(DB.Tables.products.score)],
+			likes: [desc(DB.Tables.products.like_count), desc(DB.Tables.products.score)],
+			uses: [desc(DB.Tables.products.use_count), desc(DB.Tables.products.score)],
 			newest: [desc(DB.Tables.products.published_at)],
 			oldest: [asc(DB.Tables.products.published_at)],
 			name: [asc(DB.Tables.products.name)],
@@ -423,6 +437,46 @@ router.get(
 			c,
 			"Products retrieved successfully",
 			await CatalogViews.products(rows.map((row) => row.product)),
+		);
+	},
+);
+
+router.get(
+	"/recommendations",
+
+	APIRouteSpec.unauthenticated({
+		summary: "Recommended products",
+		description: [
+			"Listed products ranked by the recommendation score: likes, current wearers, wardrobe saves and page followers, a boost for new items, and the category (official items a bit above partner items, partner items a bit above community items).",
+			"",
+			"With a user token (website session or API key) the list is personal: items of followed pages rank higher and items already in the wardrobe are left out. At most a few items per page.",
+		].join("\n"),
+		tags: [DOCS_TAGS.CATALOG],
+
+		responses: APIResponseSpec.describeWithWrongInputs(
+			APIResponseSpec.success(
+				"Recommendations retrieved successfully",
+				CatalogModel.GetRecommendations.Response,
+			),
+		),
+	}),
+
+	zValidator("query", CatalogModel.GetRecommendations.Query),
+
+	async (c) => {
+		const query = c.req.valid("query") as CatalogModel.GetRecommendations.Query;
+		const authContext = AuthHandler.AuthContext.get(c);
+
+		const products = await CatalogRanking.recommend({
+			userID: AuthHandler.isUserContext(authContext) ? authContext.user_id : null,
+			limit: query.limit,
+			type: query.type,
+		});
+
+		return APIResponse.success(
+			c,
+			"Recommendations retrieved successfully",
+			(await CatalogViews.products(products)) satisfies CatalogModel.GetRecommendations.Response,
 		);
 	},
 );

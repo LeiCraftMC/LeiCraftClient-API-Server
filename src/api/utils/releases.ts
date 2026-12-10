@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { DB } from "../../db";
 import { ConfigHandler } from "../../utils/config";
 import { Logger } from "../../utils/logger";
@@ -61,12 +61,21 @@ export class ReleaseHandler {
 		order: "newest" | "oldest",
 		limit: number,
 		offset: number,
+		/** Only releases built for this Minecraft version (unknown versions are left out). */
+		minecraftVersion?: string,
 	): Array<{ release: DB.Models.Release; creator: DB.Models.User | null }> {
 		return DB.instance()
 			.select({ release: DB.Tables.releases, creator: DB.Tables.users })
 			.from(DB.Tables.releases)
 			.leftJoin(DB.Tables.users, eq(DB.Tables.users.id, DB.Tables.releases.created_by_user_id))
-			.where(eq(DB.Tables.releases.status, "published"))
+			.where(
+				and(
+					eq(DB.Tables.releases.status, "published"),
+					minecraftVersion !== undefined
+						? eq(DB.Tables.releases.minecraft_version, minecraftVersion)
+						: undefined,
+				),
+			)
 			.orderBy(
 				order === "newest"
 					? desc(DB.Tables.releases.published_at)
@@ -114,6 +123,7 @@ export class ReleaseHandler {
 			download_url: release.download_url as string,
 			modrinth_url: release.modrinth_url,
 			page_url: this.pageURL(release.version),
+			minecraft_version: release.minecraft_version,
 		};
 	}
 
@@ -134,6 +144,7 @@ export class ReleaseHandler {
 			modrinth_state: release.modrinth_state,
 			modrinth_url: release.modrinth_url,
 			modrinth_error: release.modrinth_error,
+			minecraft_version: release.minecraft_version,
 			published_at: release.published_at,
 			created_at: release.created_at,
 			created_by: creator ? CatalogViews.publicUser(creator) : null,
@@ -412,7 +423,14 @@ export class ReleaseHandler {
 					eq(DB.Tables.releases.status, "pending"),
 					and(
 						eq(DB.Tables.releases.status, "published"),
-						eq(DB.Tables.releases.modrinth_state, "pending"),
+						or(
+							eq(DB.Tables.releases.modrinth_state, "pending"),
+							// a tag whose version can't be read is retried for a day, not forever
+							and(
+								isNull(DB.Tables.releases.minecraft_version),
+								gt(DB.Tables.releases.published_at, Date.now() - ReleaseHandler.BUILD_TIMEOUT_MS),
+							),
+						),
 					),
 				),
 			)
@@ -420,7 +438,11 @@ export class ReleaseHandler {
 
 		for (const release of rows) {
 			try {
-				const current = release.status === "pending" ? await this.syncBuild(release) : release;
+				let current = release.status === "pending" ? await this.syncBuild(release) : release;
+				// right after the build is out, so the mod's update check sees it with its version
+				if (current.status === "published" && current.minecraft_version === null) {
+					current = await this.syncMinecraftVersion(current);
+				}
 				if (current.status === "published" && current.modrinth_state === "pending") {
 					await this.publishToModrinth(current);
 				}
@@ -522,23 +544,15 @@ export class ReleaseHandler {
 	 * leave the publish pending for the next sync; everything else fails visibly for a retry.
 	 */
 	private static async publishToModrinth(release: DB.Models.Release) {
-		const tag = ReleaseDataPolicies.tagOf(release.version);
-
-		const gradle = await GitLabAPI.getFile("gradle.properties", tag);
-		if (!gradle.ok && gradle.status === 0) return; // unreachable right now; the next sync retries
-
-		const minecraftVersion = gradle.ok
-			? gradle.data.match(/^minecraft_version\s*=\s*(\S+)/m)?.[1]
-			: null;
-		if (!minecraftVersion) {
-			await this.finishModrinth(release, {
-				ok: false,
-				status: gradle.ok ? 500 : gradle.status,
-				message: gradle.ok
-					? `No minecraft_version in gradle.properties at ${tag}`
-					: `Could not read gradle.properties at ${tag}: ${gradle.message}`,
-			});
-			return;
+		let minecraftVersion = release.minecraft_version;
+		if (minecraftVersion === null) {
+			const read = await this.readMinecraftVersion(release.version);
+			if (read.transient) return; // unreachable right now; the next sync retries
+			if (!read.ok) {
+				await this.finishModrinth(release, { ok: false, status: read.status, message: read.message });
+				return;
+			}
+			minecraftVersion = read.version;
 		}
 
 		const result = await ModrinthAPI.publishVersion({
@@ -551,6 +565,55 @@ export class ReleaseHandler {
 		});
 		if (!result.ok && result.status === 0) return; // unreachable right now; the next sync retries
 		await this.finishModrinth(release, result);
+	}
+
+	/** The `minecraft_version` of the tag's `gradle.properties` — what the jar was built for. */
+	private static async readMinecraftVersion(
+		version: string,
+	): Promise<
+		| { ok: true; transient: false; version: string }
+		| { ok: false; transient: boolean; status: 404 | 500 | 503; message: string }
+	> {
+		const tag = ReleaseDataPolicies.tagOf(version);
+		const gradle = await GitLabAPI.getFile("gradle.properties", tag);
+		if (!gradle.ok) {
+			return {
+				ok: false,
+				transient: gradle.status === 0,
+				status: gradle.status === 404 ? 404 : 503,
+				message: `Could not read gradle.properties at ${tag}: ${gradle.message}`,
+			};
+		}
+		const minecraftVersion = gradle.data.match(/^minecraft_version\s*=\s*(\S+)/m)?.[1];
+		if (
+			!minecraftVersion ||
+			!ReleaseDataPolicies.MinecraftVersion.safeParse(minecraftVersion).success
+		) {
+			return {
+				ok: false,
+				transient: false,
+				status: 500,
+				message: `No minecraft_version in gradle.properties at ${tag}`,
+			};
+		}
+		return { ok: true, transient: false, version: minecraftVersion };
+	}
+
+	/** Stores the Minecraft version of a published release; unchanged while it can't be read. */
+	private static async syncMinecraftVersion(release: DB.Models.Release): Promise<DB.Models.Release> {
+		const read = await this.readMinecraftVersion(release.version);
+		if (!read.ok) {
+			// retried on the next sync; until then the release is left out of version-filtered lists
+			Logger.debug(`Release ${release.version}: ${read.message}`);
+			return release;
+		}
+		const updated = await DB.instance()
+			.update(DB.Tables.releases)
+			.set({ minecraft_version: read.version })
+			.where(and(eq(DB.Tables.releases.id, release.id), isNull(DB.Tables.releases.minecraft_version)))
+			.returning()
+			.get();
+		return updated ?? release;
 	}
 
 	/** Records a Modrinth publish outcome on the release; only while it is still pending. */

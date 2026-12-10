@@ -57,8 +57,16 @@ export class CatalogViews {
 			icon: this.assetRef(page.icon_asset_id, "png"),
 			banner: this.assetRef(page.banner_asset_id, "png"),
 			sort_order: page.sort_order,
+			follower_count: page.follower_count,
 			created_at: page.created_at,
 		};
+	}
+
+	/** The few page fields a product tile needs (e.g. "by <page>"). */
+	static pageRef(
+		page: Pick<DB.Models.Page, "id" | "category" | "slug" | "name">,
+	): SharedViews.PageRef {
+		return { id: page.id, category: page.category, slug: page.slug, name: page.name };
 	}
 
 	static collection(collection: DB.Models.Collection): SharedViews.Collection {
@@ -123,6 +131,8 @@ export class CatalogViews {
 			preview: this.assetRef(product.preview_asset_id, "png"),
 			variants: product.type === "cosmetic" ? variants.map((v) => this.variant(v)) : [],
 			sort_order: product.sort_order,
+			like_count: product.like_count,
+			use_count: product.use_count,
 			published_at: product.published_at,
 			created_at: product.created_at,
 		};
@@ -159,6 +169,8 @@ export class CatalogViews {
 				reviewed_at: row.reviewed_at,
 				updated_at: row.updated_at,
 				creator: creator ? this.publicUser(creator) : null,
+				save_count: row.save_count,
+				preview_camera: row.preview_camera ?? null,
 			};
 		});
 	}
@@ -175,6 +187,14 @@ export class CatalogQueries {
 		return or(ne(DB.Tables.pages.category, "community"), isNotNull(DB.Tables.pages.reviewed_at));
 	}
 
+	/**
+	 * Pages reachable by a direct link: active, and for community pages once their profile was
+	 * approved. Listings additionally hide community pages without listed items (catalog router).
+	 */
+	static publicPage() {
+		return and(eq(DB.Tables.pages.status, "active"), this.reviewedPage());
+	}
+
 	/** Products visible to everyone (needs a join with `pages`). */
 	static publicProduct() {
 		return and(
@@ -182,6 +202,11 @@ export class CatalogQueries {
 			eq(DB.Tables.pages.status, "active"),
 			this.reviewedPage(),
 		);
+	}
+
+	/** Products that appear in public listings (needs a join with `pages`). */
+	static listedPublicProduct() {
+		return and(this.publicProduct(), eq(DB.Tables.products.listed, true));
 	}
 
 	/** Collections visible to everyone: on community pages only once reviewed (needs `pages`). */

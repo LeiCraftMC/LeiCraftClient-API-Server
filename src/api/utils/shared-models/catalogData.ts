@@ -40,6 +40,44 @@ export namespace CatalogSettings {
 		return category === "community";
 	}
 
+	/** Pages users can follow. The official category is a single page, so it is not followable. */
+	export function isFollowable(category: Category) {
+		return category !== "official";
+	}
+
+	/**
+	 * Ranking multiplier per category: official items are recommended a bit more than partner
+	 * items, partner items a bit more than community items.
+	 */
+	export const RankingWeight = {
+		official: 1.3,
+		partner: 1.15,
+		community: 1,
+	} as const satisfies Record<Category, number>;
+
+	/**
+	 * Camera of the studio's cosmetic preview capture, so a preview can be shot again from the same
+	 * angle (e.g. after a variant changed). Angles in radians around the player (OrbitControls).
+	 */
+	export const PreviewCamera = z.object({
+		azimuth: z.number().min(-Math.PI).max(Math.PI).describe("Horizontal angle; 0 = front, π = back"),
+		polar: z.number().min(0).max(Math.PI).describe("Vertical angle; 0 = above, π/2 = level"),
+		zoom: z.number().min(0.2).max(4).describe("Zoom of the viewer; larger = closer"),
+		skin_opacity: z
+			.number()
+			.min(0)
+			.max(1)
+			.optional()
+			.describe("Opacity of the mannequin the cosmetic is shown on (0 = invisible)"),
+		target_y: z
+			.number()
+			.min(-24)
+			.max(24)
+			.optional()
+			.describe("Height the camera looks at, in skin pixels from the waist (about 12 = head)"),
+	});
+	export type PreviewCamera = z.infer<typeof PreviewCamera>;
+
 	export const PageStatuses = ["active", "hidden"] as const;
 	export const PageStatus = z.enum(PageStatuses);
 	export type PageStatus = z.infer<typeof PageStatus>;

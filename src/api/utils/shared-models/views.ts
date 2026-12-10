@@ -55,9 +55,19 @@ export namespace SharedViews {
 		icon: AssetRef.nullable(),
 		banner: AssetRef.nullable(),
 		sort_order: z.number().int(),
+		follower_count: z.number().int().describe("Users following the page"),
 		created_at: z.number().int(),
 	});
 	export type Page = z.infer<typeof Page>;
+
+	/** The few page fields a product tile needs. */
+	export const PageRef = z.object({
+		id: z.number().int(),
+		category: CatalogSettings.Category,
+		slug: z.string(),
+		name: z.string(),
+	});
+	export type PageRef = z.infer<typeof PageRef>;
 
 	export const Collection = z.object({
 		id: z.number().int(),
@@ -94,6 +104,11 @@ export namespace SharedViews {
 		preview: AssetRef.nullable(),
 		variants: z.array(Variant).describe("Cosmetic variants (cosmetics only)"),
 		sort_order: z.number().int(),
+		like_count: z.number().int().describe("Users who liked it"),
+		use_count: z
+			.number()
+			.int()
+			.describe("Minecraft accounts wearing it (recounted every few minutes)"),
 		published_at: z.number().int().nullable(),
 		created_at: z.number().int(),
 	});
@@ -106,6 +121,13 @@ export namespace SharedViews {
 		reviewed_at: z.number().int().nullable(),
 		updated_at: z.number().int(),
 		creator: PublicUser.nullable(),
+		save_count: z
+			.number()
+			.int()
+			.describe("Users who saved it to their wardrobe (recounted every few minutes)"),
+		preview_camera: CatalogSettings.PreviewCamera.nullable().describe(
+			"Cosmetics: camera of the studio's preview capture",
+		),
 	});
 	export type ManagedProduct = z.infer<typeof ManagedProduct>;
 

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../../db";
@@ -61,7 +61,7 @@ router.get(
 	APIRouteSpec.authenticated({
 		summary: "List my pages",
 		description:
-			"Pages the caller may manage: pages they are a member of (their community page, partner pages they belong to). Admins get every page.",
+			"The caller's own pages: pages they are a member of (their community page, partner pages they belong to). Admins also always get the official page. Admins reach every other page by id (`/studio/pages/{pageId}`), e.g. from the moderation page list.",
 		tags: [DOCS_TAGS.STUDIO.PAGES],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -87,12 +87,14 @@ router.get(
 			return APIResponse.success(c, "Pages retrieved successfully", []);
 		}
 
+		const mine = roles.size ? inArray(DB.Tables.pages.id, [...roles.keys()]) : undefined;
 		const pages = await DB.instance()
 			.select()
 			.from(DB.Tables.pages)
 			.where(
 				and(
-					isAdmin ? undefined : inArray(DB.Tables.pages.id, [...roles.keys()]),
+					// admins always manage the official page, even without being a member
+					isAdmin ? or(mine, eq(DB.Tables.pages.category, "official")) : mine,
 					category ? eq(DB.Tables.pages.category, category) : undefined,
 				),
 			)

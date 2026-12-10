@@ -148,6 +148,7 @@ router.post(
 				listed: body.listed ?? true,
 				texture_asset_id: body.texture_asset_id ?? null,
 				preview_asset_id: body.preview_asset_id ?? null,
+				preview_camera: body.preview_camera ?? null,
 				sort_order: body.sort_order ?? 0,
 				creator_user_id: authContext.user_id,
 			})

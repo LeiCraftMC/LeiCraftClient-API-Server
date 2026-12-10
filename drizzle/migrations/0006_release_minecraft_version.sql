@@ -1,0 +1,1 @@
+ALTER TABLE `releases` ADD `minecraft_version` text;

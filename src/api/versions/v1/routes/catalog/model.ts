@@ -40,6 +40,10 @@ export namespace CatalogModel.GetPages {
 	export const Query = z.object({
 		category: CatalogSettings.Category.optional(),
 		search: Search.optional(),
+		order: z
+			.enum(["featured", "followers", "newest", "name"])
+			.default("featured")
+			.describe("`featured` = the admins' order, then most followed"),
 		...Pagination,
 	});
 	export type Query = z.infer<typeof Query>;
@@ -97,10 +101,23 @@ export namespace CatalogModel.GetProducts {
 		availability: CatalogSettings.ProductAvailability.optional(),
 		search: Search.optional(),
 		order: z
-			.enum(["featured", "newest", "oldest", "name"])
+			.enum(["featured", "trending", "likes", "uses", "newest", "oldest", "name"])
 			.default("featured")
-			.describe("`featured` = the page's own order, newest first"),
+			.describe(
+				"`featured` = recommendation score (inside one page or collection: the members' order first); `trending` = engagement of the last days; `likes` = most liked; `uses` = most worn",
+			),
 		...Pagination,
+	});
+	export type Query = z.infer<typeof Query>;
+
+	export const Response = z.array(SharedViews.Product);
+	export type Response = z.infer<typeof Response>;
+}
+
+export namespace CatalogModel.GetRecommendations {
+	export const Query = z.object({
+		type: CatalogSettings.ProductType.optional(),
+		limit: z.coerce.number().int().min(1).max(48).default(12),
 	});
 	export type Query = z.infer<typeof Query>;
 

@@ -85,6 +85,8 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 					DOCS_TAGS.ACCOUNT,
 					DOCS_TAGS.ACCOUNT_MINECRAFT,
 					DOCS_TAGS.ACCOUNT_INVENTORY,
+					DOCS_TAGS.ACCOUNT_LIKES,
+					DOCS_TAGS.ACCOUNT_FOLLOWS,
 					DOCS_TAGS.ACCOUNT_API_KEYS,
 					DOCS_TAGS.ACCOUNT_PREFERENCES,
 				],
@@ -145,6 +147,18 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				"Inventory",
 				DOCS_TAGS.ACCOUNT,
 				"Owned exclusive items and redeem codes",
+			),
+			subTag(
+				DOCS_TAGS.ACCOUNT_LIKES,
+				"Likes",
+				DOCS_TAGS.ACCOUNT,
+				"Liked capes and cosmetics (public as a count, part of the ranking)",
+			),
+			subTag(
+				DOCS_TAGS.ACCOUNT_FOLLOWS,
+				"Follows",
+				DOCS_TAGS.ACCOUNT,
+				"Followed partner and community pages and the feed of their new items",
 			),
 			subTag(
 				DOCS_TAGS.ACCOUNT_API_KEYS,

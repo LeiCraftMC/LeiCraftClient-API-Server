@@ -41,6 +41,9 @@ export namespace StudioProductsModel.Create {
 			.optional()
 			.describe("Capes only: `cape_texture` asset (cosmetics use variants)"),
 		preview_asset_id: z.string().nullable().optional().describe("`image` asset for the shop tile"),
+		preview_camera: CatalogSettings.PreviewCamera.nullable()
+			.optional()
+			.describe("Cosmetics: camera of the studio's preview capture (to shoot it again later)"),
 		sort_order: z.number().int().optional(),
 	});
 	export type Body = z.infer<typeof Body>;
