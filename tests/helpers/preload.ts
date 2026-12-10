@@ -88,7 +88,11 @@ async function removeDirWithRetry(dir: string, attempts = 10, delayMs = 300) {
 /**
  * Every authenticated request verifies an argon2id hash, so a test with a handful of requests
  * takes 1–3s on the shared CI runner, and more while the lint and typecheck jobs run next to it.
- * Bun's 5s default made the first tests of a run time out.
+ * Bun's 5s default made tests time out there.
+ *
+ * This call only reaches the first test file of a run (bun 1.4), and bunfig.toml has no timeout
+ * setting: the `test` and `test:ci` scripts pass `--timeout 30000`, which covers every file. Use
+ * `bun run test` rather than a bare `bun test` for full runs.
  */
 setDefaultTimeout(30_000);
 

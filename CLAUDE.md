@@ -8,7 +8,8 @@ Defined in `.claude/settings.json`:
 
 - `/verify` — typecheck + relevant tests.
 - `/typecheck` — `bun run typecheck`.
-- `/test` — `bun test` (focused file or full suite).
+- `/test` — `bun test <file>` for a focused file, `bun run test` for the full suite (it passes the 30 s
+  `--timeout`; the preload's `setDefaultTimeout` only reaches the first file).
 
 ## MCP servers
 

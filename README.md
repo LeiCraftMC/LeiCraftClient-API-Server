@@ -49,7 +49,8 @@ publishing answers with a clear 503.
 - `bun run dev` — watch mode
 - `bun run check` / `bun run format` — Biome check / format
 - `bun run typecheck` — TypeScript check
-- `bun test` — run tests (in-memory fakes for Discord, Mojang, GitLab and Modrinth, no network)
+- `bun run test` — run tests (in-memory fakes for Discord, Mojang, GitLab and Modrinth, no network;
+  the script sets the 30 s test timeout the slow CI runner needs)
 - `bun run db:generate` — generate migrations after changing `src/db/schema.ts`
 - `bun run db:migrate` — run migrations
 - `bun run compile linux-x64-baseline` — single binary in `build/bin/` (migrations embedded; see `docker/`)
