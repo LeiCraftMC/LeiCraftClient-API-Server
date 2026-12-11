@@ -70,7 +70,7 @@ export class ProductLifecycle {
 
 		// rank it right away (with its freshness boost), not only at the next ranking run
 		if (updated.status === "published") {
-			await CatalogRanking.refreshProducts([updated.id]);
+			return { ok: true, product: await CatalogRanking.rankNow(updated) };
 		}
 
 		return { ok: true, product: updated };

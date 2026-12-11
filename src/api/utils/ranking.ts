@@ -14,6 +14,7 @@ import {
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { DB } from "../../db";
 import type { DrizzleDB } from "../../db/utils";
+import { Logger } from "../../utils/logger";
 import { CatalogQueries } from "./catalogViews";
 import { CatalogSettings } from "./shared-models/catalogData";
 
@@ -94,11 +95,43 @@ export class CatalogRanking {
 		return await this.run(now, [...new Set(productIDs)]);
 	}
 
-	/** `only` null: every product and the page follower counts; otherwise just these products. */
+	/**
+	 * Ranks a just published, approved or restored product right away and returns its row with
+	 * the new counters and scores. Best effort: the status change is already stored, so a failure
+	 * here is only logged (the next {@link recompute} ranks the item) and the row comes back as is.
+	 */
+	static async rankNow(product: DB.Models.Product, now = Date.now()): Promise<DB.Models.Product> {
+		try {
+			await this.refreshProducts([product.id], now);
+			return (
+				(await DB.instance()
+					.select()
+					.from(DB.Tables.products)
+					.where(eq(DB.Tables.products.id, product.id))
+					.get()) ?? product
+			);
+		} catch (err: any) {
+			Logger.error(`Ranking product ${product.id} failed:`, err?.message ?? err);
+			return product;
+		}
+	}
+
+	/** Rows written per transaction; the event loop gets a turn between batches. */
+	private static readonly UPDATE_BATCH = 500;
+
+	/**
+	 * `only` null: every product and the page follower counts; otherwise just these products.
+	 *
+	 * bun:sqlite is synchronous, so every query blocks the server while it runs. The job keeps
+	 * each step short and lets pending requests through in between: the counts come from
+	 * covering `(product_id, created_at)` indexes, and the writes go out in batches.
+	 */
 	private static async run(now: number, only: number[] | null) {
 		const db = DB.instance();
 		const since = now - this.TRENDING_WINDOW_DAYS * DAY_MS;
 		const forProducts = (column: SQLiteColumn) => (only ? inArray(column, only) : undefined);
+		// Only the full job yields; a refresh of a few rows is over in a few milliseconds.
+		const pause = only ? async () => {} : yieldToEventLoop;
 
 		const likes = toMap(
 			await db
@@ -108,6 +141,7 @@ export class CatalogRanking {
 				.groupBy(DB.Tables.productLikes.product_id)
 				.all(),
 		);
+		await pause();
 		const recentLikes = toMap(
 			await db
 				.select({ id: DB.Tables.productLikes.product_id, value: count() })
@@ -121,6 +155,7 @@ export class CatalogRanking {
 				.groupBy(DB.Tables.productLikes.product_id)
 				.all(),
 		);
+		await pause();
 		const saves = toMap(
 			await db
 				.select({ id: DB.Tables.wardrobeItems.product_id, value: count() })
@@ -129,6 +164,7 @@ export class CatalogRanking {
 				.groupBy(DB.Tables.wardrobeItems.product_id)
 				.all(),
 		);
+		await pause();
 		const recentSaves = toMap(
 			await db
 				.select({ id: DB.Tables.wardrobeItems.product_id, value: count() })
@@ -142,6 +178,7 @@ export class CatalogRanking {
 				.groupBy(DB.Tables.wardrobeItems.product_id)
 				.all(),
 		);
+		await pause();
 		const capeUses = await db
 			.select({ id: DB.Tables.minecraftAccounts.cape_product_id, value: count() })
 			.from(DB.Tables.minecraftAccounts)
@@ -153,6 +190,7 @@ export class CatalogRanking {
 			)
 			.groupBy(DB.Tables.minecraftAccounts.cape_product_id)
 			.all();
+		await pause();
 		const cosmeticUses = await db
 			.select({ id: DB.Tables.equippedCosmetics.product_id, value: count() })
 			.from(DB.Tables.equippedCosmetics)
@@ -163,6 +201,7 @@ export class CatalogRanking {
 			...capeUses.filter((row): row is { id: number; value: number } => row.id !== null),
 			...cosmeticUses,
 		]);
+		await pause();
 
 		const pages = await db
 			.select({
@@ -185,6 +224,7 @@ export class CatalogRanking {
 						.all(),
 				);
 		const mostFollowed = Math.max(0, ...followers.values());
+		await pause();
 
 		const products = await db
 			.select({
@@ -251,20 +291,36 @@ export class CatalogRanking {
 			}
 		}
 
-		// A synchronous callback: drizzle's bun-sqlite driver runs it as one real transaction
-		// (one commit for the whole batch instead of one per row).
-		db.transaction((tx) => {
-			for (const update of pageUpdates) {
-				tx
-					.update(DB.Tables.pages)
-					.set({ follower_count: update.follower_count })
-					.where(eq(DB.Tables.pages.id, update.id))
-					.run();
-			}
-			for (const { id, ...values } of productUpdates) {
-				tx.update(DB.Tables.products).set(values).where(eq(DB.Tables.products.id, id)).run();
-			}
+		// Synchronous callbacks: drizzle's bun-sqlite driver runs each as one real transaction (one
+		// commit per batch instead of one per row). Batches commit on their own; the values are
+		// derived, so a run cut short is simply completed by the next one.
+		const updatePage = db
+			.update(DB.Tables.pages)
+			.set({ follower_count: sql`${sql.placeholder("follower_count")}` })
+			.where(eq(DB.Tables.pages.id, sql.placeholder("id")))
+			.prepare();
+		const updateProduct = db
+			.update(DB.Tables.products)
+			.set({
+				like_count: sql`${sql.placeholder("like_count")}`,
+				use_count: sql`${sql.placeholder("use_count")}`,
+				save_count: sql`${sql.placeholder("save_count")}`,
+				score: sql`${sql.placeholder("score")}`,
+				trending_score: sql`${sql.placeholder("trending_score")}`,
+			})
+			.where(eq(DB.Tables.products.id, sql.placeholder("id")))
+			.prepare();
+
+		db.transaction(() => {
+			for (const update of pageUpdates) updatePage.run(update);
 		});
+		for (let start = 0; start < productUpdates.length; start += this.UPDATE_BATCH) {
+			await pause();
+			const batch = productUpdates.slice(start, start + this.UPDATE_BATCH);
+			db.transaction(() => {
+				for (const update of batch) updateProduct.run({ ...update });
+			});
+		}
 
 		return { pages: pageUpdates.length, products: productUpdates.length };
 	}
@@ -399,9 +455,17 @@ function toMap(rows: Array<{ id: number; value: number }>) {
 	return map;
 }
 
-/** Four decimals: unchanged rankings compare equal, so the job skips their rows. */
+/**
+ * Two decimals: unchanged rankings compare equal, so the job skips their rows. Finer steps would
+ * rewrite nearly every young item on each run, only because its freshness boost faded a little.
+ */
 function round(value: number) {
-	return Math.round(value * 10_000) / 10_000;
+	return Math.round(value * 100) / 100;
+}
+
+/** Lets pending requests run (bun:sqlite blocks the event loop while a query runs). */
+function yieldToEventLoop() {
+	return new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 /**

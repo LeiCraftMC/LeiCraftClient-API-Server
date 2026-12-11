@@ -205,7 +205,7 @@ router.put(
 	APIRouteSpec.authenticated({
 		summary: "Edit release",
 		description:
-			"Change the title and the changelog (markdown). The GitLab release notes follow the changelog, best effort — the website's record is the source of truth.",
+			"Change the title, the changelog (markdown) or the Minecraft version. The GitLab release notes follow the changelog, best effort — the website's record is the source of truth.",
 		tags: [DOCS_TAGS.ADMIN_API.RELEASES],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -232,6 +232,7 @@ router.put(
 				details: {
 					title: body.title !== undefined,
 					changelog: body.changelog !== undefined,
+					...(body.minecraft_version !== undefined ? { minecraft_version: body.minecraft_version } : {}),
 				},
 			});
 			return APIResponse.success(c, "Release updated successfully", managedViewOf(outcome.release));
@@ -284,12 +285,15 @@ router.post(
 	APIRouteSpec.authenticated({
 		summary: "Retry release",
 		description:
-			"Put a failed build or a failed Modrinth publish back into its queue: a failed build is re-checked against GitLab (e.g. after its pipeline was retried there), a failed Modrinth publish is attempted again.",
+			"Put a failed build or a failed Modrinth publish back into its queue: a failed build is re-checked against GitLab (e.g. after its pipeline was retried there), a failed Modrinth publish is attempted again. A published release without a Minecraft version has it read from the tag again, right away.",
 		tags: [DOCS_TAGS.ADMIN_API.RELEASES],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.accepted("Release retry started", AdminReleasesModel.Version.Response),
 			APIResponseSpec.notFound("Release not found"),
+			APIResponseSpec.serviceUnavailable(
+				"The Minecraft version still can't be read from the tag; set it by hand instead",
+			),
 		),
 	}),
 

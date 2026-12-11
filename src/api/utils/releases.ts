@@ -308,13 +308,14 @@ export class ReleaseHandler {
 	// ── Editing & removal ─────────────────────────────────────────────────────────────────────
 
 	/**
-	 * Edits title and changelog. The GitLab release notes follow the changelog so both stay the
-	 * same, best effort: a release imported before the tag existed — or removed on GitLab — does
-	 * not make the edit fail.
+	 * Edits title, changelog and Minecraft version. The GitLab release notes follow the changelog
+	 * so both stay the same, best effort: a release imported before the tag existed — or removed on
+	 * GitLab — does not make the edit fail. The Minecraft version is set by hand when the sync
+	 * couldn't read it from the tag; until a release has one, the mod's update check skips it.
 	 */
 	static async update(
 		version: string,
-		input: { title?: string; changelog?: string },
+		input: { title?: string; changelog?: string; minecraft_version?: string },
 	): Promise<ReleaseHandler.Outcome> {
 		const release = this.get(version);
 		if (!release) {
@@ -324,10 +325,11 @@ export class ReleaseHandler {
 		const title =
 			input.title !== undefined ? input.title.trim() || `LeiCraftClient v${version}` : release.title;
 		const changelog = input.changelog !== undefined ? input.changelog : release.changelog;
+		const minecraft_version = input.minecraft_version ?? release.minecraft_version;
 
 		const updated = await DB.instance()
 			.update(DB.Tables.releases)
-			.set({ title, changelog })
+			.set({ title, changelog, minecraft_version })
 			.where(eq(DB.Tables.releases.id, release.id))
 			.returning()
 			.get();
@@ -351,7 +353,8 @@ export class ReleaseHandler {
 	/**
 	 * Puts a failed build or a failed Modrinth publish back into its queue: a failed build is
 	 * re-checked against GitLab (e.g. after the pipeline was retried there), a failed Modrinth
-	 * publish is attempted again.
+	 * publish is attempted again. A published release without a Minecraft version (the sync only
+	 * tries for a day) has it read from the tag again, right away.
 	 */
 	static async retry(version: string): Promise<ReleaseHandler.Outcome> {
 		const release = this.get(version);
@@ -381,6 +384,18 @@ export class ReleaseHandler {
 				.get();
 			if (updated) this.kick();
 			return { ok: true, release: updated ?? release };
+		}
+
+		if (release.status === "published" && release.minecraft_version === null) {
+			const read = await this.readMinecraftVersion(release.version);
+			if (!read.ok) {
+				return {
+					ok: false,
+					status: 503,
+					message: `${read.message}. Set the Minecraft version by hand instead.`,
+				};
+			}
+			return { ok: true, release: await this.storeMinecraftVersion(release, read.version) };
 		}
 
 		return { ok: false, status: 400, message: "This release has nothing to retry" };
@@ -599,21 +614,38 @@ export class ReleaseHandler {
 		return { ok: true, transient: false, version: minecraftVersion };
 	}
 
+	/** Releases whose unreadable Minecraft version was already logged (once per process). */
+	private static readonly unreadableMinecraftVersion = new Set<string>();
+
 	/** Stores the Minecraft version of a published release; unchanged while it can't be read. */
 	private static async syncMinecraftVersion(release: DB.Models.Release): Promise<DB.Models.Release> {
 		const read = await this.readMinecraftVersion(release.version);
 		if (!read.ok) {
-			// retried on the next sync; until then the release is left out of version-filtered lists
-			Logger.debug(`Release ${release.version}: ${read.message}`);
+			// retried on the next sync (for a day); until then the mod's update check skips it
+			if (!this.unreadableMinecraftVersion.has(release.version)) {
+				this.unreadableMinecraftVersion.add(release.version);
+				Logger.warn(
+					`Release ${release.version}: ${read.message}. The mod's update check skips it until its Minecraft version is known — retry it or set the version in the admin dashboard.`,
+				);
+			}
 			return release;
 		}
+		this.unreadableMinecraftVersion.delete(release.version);
+		return await this.storeMinecraftVersion(release, read.version);
+	}
+
+	/** Stores a read Minecraft version, unless one was set in the meantime (e.g. by hand). */
+	private static async storeMinecraftVersion(
+		release: DB.Models.Release,
+		minecraftVersion: string,
+	): Promise<DB.Models.Release> {
 		const updated = await DB.instance()
 			.update(DB.Tables.releases)
-			.set({ minecraft_version: read.version })
+			.set({ minecraft_version: minecraftVersion })
 			.where(and(eq(DB.Tables.releases.id, release.id), isNull(DB.Tables.releases.minecraft_version)))
 			.returning()
 			.get();
-		return updated ?? release;
+		return updated ?? this.get(release.version) ?? release;
 	}
 
 	/** Records a Modrinth publish outcome on the release; only while it is still pending. */

@@ -58,10 +58,17 @@ export namespace AdminReleasesModel.Update {
 		.object({
 			title: z.string().trim().max(120).optional(),
 			changelog: z.string().trim().max(10000).optional(),
+			minecraft_version: ReleaseDataPolicies.MinecraftVersion.optional().describe(
+				"Set by hand when it couldn't be read from the tag's gradle.properties — the mod's update check only offers releases with one",
+			),
 		})
-		.refine((body) => body.title !== undefined || body.changelog !== undefined, {
-			message: "Nothing to update",
-		});
+		.refine(
+			(body) =>
+				body.title !== undefined ||
+				body.changelog !== undefined ||
+				body.minecraft_version !== undefined,
+			{ message: "Nothing to update" },
+		);
 	export type Body = z.infer<typeof Body>;
 
 	export const Response = ReleaseViews.ManagedRelease;

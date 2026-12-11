@@ -86,11 +86,15 @@ export class FakeGitLab {
 	/** `minecraft_version` in a tag's gradle.properties; tags not listed here build 26.3. */
 	static readonly minecraftVersions = new Map<string, string>();
 
+	/** Tags whose gradle.properties can't be read (e.g. a token without repository read access). */
+	static readonly unreadableGradleProperties = new Set<string>();
+
 	static reset() {
 		this.releases.clear();
 		this.created.length = 0;
 		this.updatedNotes.length = 0;
 		this.minecraftVersions.clear();
+		this.unreadableGradleProperties.clear();
 	}
 
 	static setRelease(tag: string, state: Partial<FakeGitLab.ReleaseState> = {}) {
@@ -185,8 +189,11 @@ export class FakeGitLab {
 		}
 
 		if (url.pathname === "/api/v4/projects/1/repository/files/gradle.properties/raw") {
-			const minecraftVersion =
-				FakeGitLab.minecraftVersions.get(url.searchParams.get("ref") ?? "") ?? "26.3";
+			const ref = url.searchParams.get("ref") ?? "";
+			if (FakeGitLab.unreadableGradleProperties.has(ref)) {
+				return json({ message: "403 Forbidden" }, 403);
+			}
+			const minecraftVersion = FakeGitLab.minecraftVersions.get(ref) ?? "26.3";
 			return new Response(
 				[`minecraft_version=${minecraftVersion}`, "loader_version=0.19.5"].join("\n"),
 				{ status: 200 },

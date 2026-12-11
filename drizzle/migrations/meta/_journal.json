@@ -57,6 +57,20 @@
       "when": 1796825711472,
       "tag": "0007_backfill_release_minecraft_version",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796908514050,
+      "tag": "0008_ranking_count_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796908722544,
+      "tag": "0009_backfill_prerelease_minecraft_version",
+      "breakpoints": true
     }
   ]
 }

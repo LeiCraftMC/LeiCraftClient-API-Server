@@ -498,7 +498,8 @@ export const wardrobeItems = sqliteTable(
 	},
 	(table) => [
 		primaryKey({ columns: [table.user_id, table.product_id] }),
-		index("wardrobe_items_product_id_idx").on(table.product_id),
+		// (product_id, created_at): counting saves per product, all and recent ones, from the index
+		index("wardrobe_items_product_id_created_at_idx").on(table.product_id, table.created_at),
 	],
 );
 
@@ -521,7 +522,8 @@ export const productLikes = sqliteTable(
 	},
 	(table) => [
 		primaryKey({ columns: [table.user_id, table.product_id] }),
-		index("product_likes_product_id_idx").on(table.product_id),
+		// (product_id, created_at): counting likes per product, all and recent ones, from the index
+		index("product_likes_product_id_created_at_idx").on(table.product_id, table.created_at),
 		index("product_likes_created_at_idx").on(table.created_at),
 	],
 );

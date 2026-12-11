@@ -165,7 +165,9 @@ Public endpoints (`/v1/releases`) serve finished releases: changelog, the direct
 (`minecraft_version`, read from the tag's `gradle.properties` once the build is out). The website's
 download page and the mod's update check consume them; the mod filters by its own Minecraft version
 and mod builds from before that (all for 26.3) get only 26.3 releases (see
-`docs/client-integration.md`).
+`docs/client-integration.md`). A release whose Minecraft version can't be read (the sync tries for
+a day) is skipped by the update check: the admin dashboard flags it, and an admin reads it again
+(`POST /v1/admin/releases/{version}/retry`) or sets it by hand (`PUT`, `minecraft_version`).
 
 ### Moderation & administration
 

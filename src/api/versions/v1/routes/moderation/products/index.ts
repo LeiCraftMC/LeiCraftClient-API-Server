@@ -132,7 +132,7 @@ async function review(
 
 	// approved or restored: rank it right away, not only at the next ranking run
 	if (result?.status === "published") {
-		await CatalogRanking.refreshProducts([productID]);
+		return await CatalogRanking.rankNow(result);
 	}
 	return result;
 }

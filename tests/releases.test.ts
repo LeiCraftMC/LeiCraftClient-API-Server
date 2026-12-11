@@ -167,6 +167,52 @@ describe("Releases", () => {
 		await makeAPIRequest("/v1/releases?minecraft_version=not%20a%20version", {}, 400);
 	});
 
+	test("a release whose Minecraft version can't be read is retried or set by hand", async () => {
+		FakeGitLab.unreadableGradleProperties.add("v9.5.0");
+		await publish(
+			{ mode: "gitlab_new", version: "9.5.0", changelog: "unreadable", auto_modrinth: false },
+			admin.token,
+		);
+		finishBuild("9.5.0");
+		await ReleaseHandler.syncPending();
+
+		// published, but without a version the update check of new builds skips it
+		const stuck = await makeAPIRequest("/v1/admin/releases/9.5.0", { authToken: admin.token }, 200);
+		expect(stuck).toMatchObject({ status: "published", minecraft_version: null });
+		const forNew = await makeAPIRequest("/v1/releases?minecraft_version=26.3", {}, 200);
+		expect(forNew.map((r: any) => r.version)).not.toContain("9.5.0");
+
+		// retry reads it again right away (and fails while it still can't be read)
+		await makeAPIRequest(
+			"/v1/admin/releases/9.5.0/retry",
+			{ method: "POST", authToken: admin.token },
+			503,
+		);
+
+		FakeGitLab.unreadableGradleProperties.delete("v9.5.0");
+		const retried = await makeAPIRequest(
+			"/v1/admin/releases/9.5.0/retry",
+			{ method: "POST", authToken: admin.token },
+			202,
+		);
+		expect(retried.minecraft_version).toBe("26.3");
+
+		// or an admin sets it
+		const edited = await makeAPIRequest(
+			"/v1/admin/releases/9.5.0",
+			{ method: "PUT", authToken: admin.token, body: { minecraft_version: "26.4" } },
+			200,
+		);
+		expect(edited.minecraft_version).toBe("26.4");
+		const forNewer = await makeAPIRequest("/v1/releases?minecraft_version=26.4", {}, 200);
+		expect(forNewer.map((r: any) => r.version)).toContain("9.5.0");
+		await makeAPIRequest(
+			"/v1/admin/releases/9.5.0",
+			{ method: "PUT", authToken: admin.token, body: { minecraft_version: "not a version" } },
+			400,
+		);
+	});
+
 	test("rejects versions that already have a release, here or on GitLab", async () => {
 		await publish({ mode: "gitlab_new", version: "3.0.1", changelog: "one" }, admin.token);
 
