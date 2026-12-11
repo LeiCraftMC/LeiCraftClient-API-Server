@@ -29,7 +29,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * every few minutes (cron); likes and follows also update their counter right away.
  *
  * - `score`: popularity (likes, current wearers, wardrobe saves, followers of the page — the
- *   official page always counts as the most followed one) on a log scale, plus a freshness
+ *   official page counts like the most followed other page) on a log scale, plus a freshness
  *   boost for new items that fades over a few weeks, multiplied by
  *   the category weight (official > partner > community, see `CatalogSettings.RankingWeight`).
  * - `trending_score`: likes and saves of the last {@link TRENDING_WINDOW_DAYS} days, plus a short
@@ -224,7 +224,14 @@ export class CatalogRanking {
 						.groupBy(DB.Tables.pageFollows.page_id)
 						.all(),
 				);
-		const mostFollowed = Math.max(0, ...followers.values());
+		// Everyone follows the official page by default, so its own count mostly measures the
+		// number of accounts: it counts as the most followed of the other pages instead.
+		const mostFollowed = Math.max(
+			0,
+			...pages
+				.filter((page) => page.category !== "official")
+				.map((page) => followers.get(page.id) ?? 0),
+		);
 		await pause();
 
 		const products = await db
@@ -268,8 +275,8 @@ export class CatalogRanking {
 								likes: counters.like_count,
 								uses: counters.use_count,
 								saves: counters.save_count,
-								// The official page counts as the most followed page even when many
-								// users unfollowed it, so following never lifts other pages above it.
+								// The official page ranks like the most followed other page, so following
+								// never lifts other pages above it and its default follows lift nothing.
 								page_followers: page.category === "official" ? mostFollowed : (followers.get(page.id) ?? 0),
 								recent_likes: recentLikes.get(product.id) ?? 0,
 								recent_saves: recentSaves.get(product.id) ?? 0,

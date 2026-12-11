@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
+import { DefaultFollows } from "../src/api/utils/follows";
 import { CatalogRanking } from "../src/api/utils/ranking";
 import { AccountFollowsModel } from "../src/api/versions/v1/routes/account/follows/model";
 import { AccountLikesModel } from "../src/api/versions/v1/routes/account/likes/model";
@@ -15,6 +16,7 @@ import {
 	seedMinecraftAccount,
 	seedPage,
 	seedProduct,
+	seedUser,
 	seedUserWithSession,
 } from "./helpers/seed";
 
@@ -403,7 +405,12 @@ describe("Ranking", () => {
 		const { product: p } = await seedProduct(partner.id, "cape", { name: `${tag} partner` });
 		const { product: c } = await seedProduct(community.id, "cape", { name: `${tag} community` });
 
-		// the partner page is followed; the official page can't be, and still comes first
+		// every account follows the official page (as after its creation); that lifts its items no
+		// higher than the most followed other page
+		await Promise.all(Array.from({ length: 100 }, () => seedUser()));
+		await DefaultFollows.forOfficialPage(official.id);
+
+		// the partner page is followed; the official page still comes first
 		const followers = await Promise.all([1, 2, 3].map(() => seedUserWithSession()));
 		for (const follower of followers) {
 			await makeAPIRequest(`/v1/account/follows/${partner.id}`, {
