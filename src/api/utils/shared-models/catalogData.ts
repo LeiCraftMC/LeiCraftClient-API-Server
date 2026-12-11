@@ -40,11 +40,6 @@ export namespace CatalogSettings {
 		return category === "community";
 	}
 
-	/** Pages users can follow. The official category is a single page, so it is not followable. */
-	export function isFollowable(category: Category) {
-		return category !== "official";
-	}
-
 	/**
 	 * Ranking multiplier per category: official items are recommended a bit more than partner
 	 * items, partner items a bit more than community items.

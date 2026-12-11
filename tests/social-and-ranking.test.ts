@@ -9,7 +9,14 @@ import { StudioPagesModel } from "../src/api/versions/v1/routes/studio/pages/mod
 import { StudioProductsModel } from "../src/api/versions/v1/routes/studio/pages/products/model";
 import { DB } from "../src/db";
 import { makeAPIRequest } from "./helpers/api";
-import { seedMinecraftAccount, seedPage, seedProduct, seedUserWithSession } from "./helpers/seed";
+import { loginWithDiscord } from "./helpers/flows";
+import {
+	nextDiscordID,
+	seedMinecraftAccount,
+	seedPage,
+	seedProduct,
+	seedUserWithSession,
+} from "./helpers/seed";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -149,7 +156,7 @@ describe("Likes", () => {
 });
 
 describe("Follows", () => {
-	test("partner and community pages can be followed, the official page can't", async () => {
+	test("every public page can be followed, the official page too", async () => {
 		const user = await seedUserWithSession();
 		const other = await seedUserWithSession();
 		const partner = await seedPage("partner", null);
@@ -176,12 +183,14 @@ describe("Follows", () => {
 			authToken: user.token,
 		});
 
+		// seeded users skip the login, so they don't follow the official page yet
 		const official = await officialPage();
-		await makeAPIRequest(
-			`/v1/account/follows/${official.id}`,
-			{ method: "PUT", authToken: user.token },
-			409,
-		);
+		const followedOfficial = await makeAPIRequest(`/v1/account/follows/${official.id}`, {
+			method: "PUT",
+			authToken: user.token,
+			expectedBodySchema: AccountFollowsModel.Toggle.Response,
+		});
+		expect(followedOfficial.following).toBe(true);
 
 		const page = await makeAPIRequest(`/v1/catalog/pages/${partner.id}`, {
 			expectedBodySchema: CatalogModel.GetPage.Response,
@@ -189,19 +198,47 @@ describe("Follows", () => {
 		expect(page.follower_count).toBe(2);
 
 		const ids = await makeAPIRequest("/v1/account/follows/ids", { authToken: user.token });
-		expect(ids).toEqual(expect.arrayContaining([partner.id, community.id]));
+		expect(ids).toEqual(expect.arrayContaining([partner.id, community.id, official.id]));
 
 		const list = await makeAPIRequest("/v1/account/follows", {
 			authToken: user.token,
 			expectedBodySchema: AccountFollowsModel.GetAll.Response,
 		});
-		expect(list.map((entry) => entry.page.id)).toEqual([community.id, partner.id]);
+		expect(list.map((entry) => entry.page.id)).toEqual([official.id, community.id, partner.id]);
 
 		const unfollowed = await makeAPIRequest(`/v1/account/follows/${partner.id}`, {
 			method: "DELETE",
 			authToken: user.token,
 		});
 		expect(unfollowed).toEqual({ page_id: partner.id, following: false, follower_count: 1 });
+	});
+
+	test("a new account follows the official page, and unfollowing it sticks", async () => {
+		const official = await officialPage();
+		const followersOf = async () =>
+			(
+				await DB.instance()
+					.select({ follower_count: DB.Tables.pages.follower_count })
+					.from(DB.Tables.pages)
+					.where(eq(DB.Tables.pages.id, official.id))
+					.get()
+			)?.follower_count;
+		const before = await followersOf();
+
+		const discordID = nextDiscordID();
+		const first = await loginWithDiscord({ id: discordID });
+		const ids = await makeAPIRequest("/v1/account/follows/ids", { authToken: first.token });
+		expect(ids).toContain(official.id);
+		expect(await followersOf()).toBe((before ?? 0) + 1);
+
+		await makeAPIRequest(`/v1/account/follows/${official.id}`, {
+			method: "DELETE",
+			authToken: first.token,
+		});
+		const second = await loginWithDiscord({ id: discordID });
+		const after = await makeAPIRequest("/v1/account/follows/ids", { authToken: second.token });
+		expect(after).not.toContain(official.id);
+		expect(await followersOf()).toBe(before);
 	});
 
 	test("hidden and unreviewed pages can't be followed", async () => {

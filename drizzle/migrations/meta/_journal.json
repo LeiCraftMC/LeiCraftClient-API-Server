@@ -71,6 +71,13 @@
       "when": 1796908722544,
       "tag": "0009_backfill_prerelease_minecraft_version",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796973747152,
+      "tag": "0010_official_page_default_follow",
+      "breakpoints": true
     }
   ]
 }

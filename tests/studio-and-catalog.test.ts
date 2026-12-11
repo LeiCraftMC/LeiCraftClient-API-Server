@@ -3,6 +3,7 @@ import { API } from "../src/api";
 import { CatalogModel } from "../src/api/versions/v1/routes/catalog/model";
 import { StudioPagesModel } from "../src/api/versions/v1/routes/studio/pages/model";
 import { StudioProductsModel } from "../src/api/versions/v1/routes/studio/pages/products/model";
+import { DB } from "../src/db";
 import { makeAPIRequest } from "./helpers/api";
 import { uploadAsset, uploadAssetRaw } from "./helpers/flows";
 import { createModel, createPNG } from "./helpers/png";
@@ -200,11 +201,21 @@ describe("Pages", () => {
 	test("there is only one official page", async () => {
 		// The only test that creates an official page — the rest use partner pages.
 		const admin = await seedUserWithSession("admin");
-		await createPage(admin.token, {
+		const existingUser = await seedUserWithSession();
+		const official = await createPage(admin.token, {
 			category: "official",
 			slug: slug("official"),
 			name: "LeiCraftClient",
 		});
+
+		// every existing account follows the new official page
+		const ids = await makeAPIRequest("/v1/account/follows/ids", { authToken: existingUser.token });
+		expect(ids).toContain(official.id);
+		const users = await DB.instance().select({ id: DB.Tables.users.id }).from(DB.Tables.users).all();
+		const page = await makeAPIRequest(`/v1/catalog/pages/${official.id}`, {
+			expectedBodySchema: CatalogModel.GetPage.Response,
+		});
+		expect(page.follower_count).toBe(users.length);
 		await createPage(
 			admin.token,
 			{ category: "official", slug: slug("second"), name: "Second" },

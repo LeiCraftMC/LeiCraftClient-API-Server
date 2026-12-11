@@ -7,7 +7,6 @@ import { AuthHandler } from "../../../../../utils/authHandler";
 import { CatalogQueries, CatalogViews } from "../../../../../utils/catalogViews";
 import { CatalogRanking } from "../../../../../utils/ranking";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
-import { CatalogSettings } from "../../../../../utils/shared-models/catalogData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
 import { AccountFollowsModel } from "./model";
@@ -22,7 +21,8 @@ router.get(
 
 	APIRouteSpec.authenticated({
 		summary: "List followed pages",
-		description: "Public partner and community pages the user follows, most recently followed first.",
+		description:
+			"Public pages the user follows, most recently followed first. Every user follows the official page from the start until they unfollow it.",
 		tags: [DOCS_TAGS.ACCOUNT_FOLLOWS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -150,13 +150,12 @@ router.put(
 	APIRouteSpec.authenticated({
 		summary: "Follow a page",
 		description:
-			"Follow a public partner or community page: its new items show up in the following feed and rank higher in your recommendations. Following twice changes nothing.",
+			"Follow a public page: its new items show up in the following feed and rank higher in your recommendations. Following twice changes nothing. Every user follows the official page from the start; unfollowing it sticks.",
 		tags: [DOCS_TAGS.ACCOUNT_FOLLOWS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Page followed", AccountFollowsModel.Toggle.Response),
 			APIResponseSpec.notFound("Page not found"),
-			APIResponseSpec.conflict("The official page can't be followed"),
 			APIResponseSpec.tooManyRequests("Too many follows. Try again later."),
 		),
 	}),
@@ -180,9 +179,6 @@ router.put(
 			.get();
 		if (!page) {
 			return APIResponse.notFound(c, "Page not found");
-		}
-		if (!CatalogSettings.isFollowable(page.category)) {
-			return APIResponse.conflict(c, "The official page can't be followed");
 		}
 
 		const inserted = await DB.instance()

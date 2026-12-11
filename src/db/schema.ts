@@ -529,8 +529,9 @@ export const productLikes = sqliteTable(
 );
 
 /**
- * Users following partner and community pages: the follower's feed shows the newest items of
- * these pages, and recommendations favour them.
+ * Users following pages: the follower's feed shows the newest items of these pages, and
+ * recommendations favour them. Every user follows the official page from the start (see
+ * `DefaultFollows`) until they unfollow it.
  *
  * @deprecated Use DB.Tables.pageFollows to access this table.
  */

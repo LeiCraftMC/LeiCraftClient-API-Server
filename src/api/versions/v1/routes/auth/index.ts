@@ -9,6 +9,7 @@ import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuthHandler, SessionHandler } from "../../../../utils/authHandler";
 import { DiscordOAuth } from "../../../../utils/discord";
+import { DefaultFollows } from "../../../../utils/follows";
 import { RateLimiter, RequestUtils } from "../../../../utils/rateLimiter";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { UserHandler } from "../../../../utils/users";
@@ -141,6 +142,12 @@ router.post(
 					last_login_at: Date.now(),
 				};
 
+				const isNew = !(await tx
+					.select({ id: DB.Tables.users.id })
+					.from(DB.Tables.users)
+					.where(eq(DB.Tables.users.discord_id, discordUser.id))
+					.get());
+
 				let user = await tx
 					.insert(DB.Tables.users)
 					.values({
@@ -166,7 +173,12 @@ router.post(
 					await AuthHandler.changeUserRoleInAuthContexts(user.id, "admin", tx);
 				}
 
-				return { banned: false as const, session: await SessionHandler.createSession(user.id, tx) };
+				return {
+					banned: false as const,
+					isNew,
+					user,
+					session: await SessionHandler.createSession(user.id, tx),
+				};
 			});
 
 			if (result.banned) {
@@ -175,6 +187,13 @@ router.post(
 					: "";
 				const reason = result.user.ban_reason ? `: ${result.user.ban_reason}` : "";
 				return APIResponse.forbidden(c, `Your account is banned${until}${reason}`);
+			}
+
+			if (result.isNew) {
+				// Best effort: the login must not fail over the default follow.
+				await DefaultFollows.forNewUser(result.user.id).catch((err: any) =>
+					Logger.error(`Default follow of user ${result.user.id} failed:`, err?.message ?? err),
+				);
 			}
 
 			await DiscordOAuth.addToGuild(discordUser.id, accessToken);

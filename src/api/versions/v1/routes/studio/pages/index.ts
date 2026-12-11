@@ -9,6 +9,7 @@ import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler } from "../../../../../utils/authHandler";
 import { CatalogViews } from "../../../../../utils/catalogViews";
 import { CommunityReview } from "../../../../../utils/communityReview";
+import { DefaultFollows } from "../../../../../utils/follows";
 import { PagePermissions } from "../../../../../utils/permissions";
 import type { CatalogSettings } from "../../../../../utils/shared-models/catalogData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
@@ -119,7 +120,7 @@ router.post(
 	APIRouteSpec.authenticated({
 		summary: "Create a page",
 		description:
-			"Users create their own `community` page (one per user) to upload capes and cosmetics. Admins create `partner` pages and the single `official` page (the LeiCraftClient team's shop — there is only one) and can assign an owner, who then manages the page and its members.",
+			"Users create their own `community` page (one per user) to upload capes and cosmetics. Admins create `partner` pages and the single `official` page (the LeiCraftClient team's shop — there is only one; every user follows it from the start and can unfollow it) and can assign an owner, who then manages the page and its members.",
 		tags: [DOCS_TAGS.STUDIO.PAGES],
 
 		responses: APIResponseSpec.describeBasic(
@@ -236,6 +237,19 @@ router.post(
 
 			return page;
 		});
+
+		if (page.category === "official") {
+			// Everyone follows the official page from the start (they can unfollow it).
+			await DefaultFollows.forOfficialPage(page.id);
+			page.follower_count =
+				(
+					await DB.instance()
+						.select({ follower_count: DB.Tables.pages.follower_count })
+						.from(DB.Tables.pages)
+						.where(eq(DB.Tables.pages.id, page.id))
+						.get()
+				)?.follower_count ?? 0;
+		}
 
 		return APIResponse.created(
 			c,
